@@ -246,8 +246,8 @@ GET /api/vocabulary/travel/station?language=ko
   "updated_at": "2026-10-18T12:00:00.000Z",
   "pages": [],
   "words": [
-    { "word_index": 0, "term": "역", "furigana": "", "translation": "estación", "translationLang": "es" },
-    { "word_index": 1, "term": "환승", "furigana": "", "translation": "transbordo", "translationLang": "es" }
+    { "word_index": 0, "term": "역", "furigana": "역", "translation": "estación", "translationLang": "es" },
+    { "word_index": 1, "term": "환승", "furigana": "환승", "translation": "transbordo", "translationLang": "es" }
   ],
   "example_sentences": [],
   "layout": { "id": "root", "type": "stack", "direction": "vertical", "children": [{ "id": "content", "type": "grid", "columns": 2, "data": "words" }] }
@@ -261,14 +261,14 @@ GET /api/vocabulary/travel/station?language=ko
 | | `ja` | `ko` |
 |---|---|---|
 | `term` | Japonés (kanji/kana) | Hangul |
-| `furigana` | Markup `[漢字](furigana:よ.み)` (o el término solo si es kana) | Siempre `""` → muestra `term` tal cual |
+| `furigana` | Markup `[漢字](furigana:よ.み)` (o el término solo si es kana) | El mismo `term` en texto plano, sin markup |
 | `example_sentences` | Oraciones en japonés del topic/subtopic | Siempre `[]` (las oraciones de ejemplo son solo japonés por ahora) |
 | `variant` | Opcional (p. ej. forma causativa) | Opcional, mismo formato |
 | `layout` (SDUI) | Igual | Igual: el renderer SDUI no cambia |
 
 ### Modelos (Swift)
 
-Agrega `language` al resumen y al detalle. El resto no cambia; `furigana` puede venir vacío.
+Agrega `language` al resumen y al detalle. El resto no cambia.
 
 ```swift
 struct VocabularySetSummary: Decodable, Identifiable {
@@ -287,13 +287,13 @@ struct VocabularySetSummary: Decodable, Identifiable {
 struct VocabularyWord: Decodable {
     let word_index: Int
     let term: String
-    let furigana: String          // "" en ko
+    let furigana: String          // en ko: igual a term, sin markup
     let translation: String
     let translationLang: String
 }
 ```
 
-Para mostrar la palabra: si `furigana` no está vacío, pásalo por el parser de furigana (sección 4); si está vacío, muestra `term` sin markup.
+Para mostrar la palabra, pasa siempre `furigana` por el parser de furigana (sección 4): en coreano no trae spans, así que sale el hangul tal cual y no hace falta un caso especial.
 
 ### Navegación
 

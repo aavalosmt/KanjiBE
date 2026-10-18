@@ -130,7 +130,7 @@ vocabularyRouter.get(
       example_sentences: [],
       layout: { type: "grid" }
     },
-    tokenization: `${TOKENIZATION_CLIENT_SUPPLIED_IMAGE_ONLY} En language distinto de ja, furigana va vacío ("") y example_sentences siempre vuelve [] (las oraciones de ejemplo son solo japonés).`
+    tokenization: `${TOKENIZATION_CLIENT_SUPPLIED_IMAGE_ONLY} En language distinto de ja, furigana es el mismo term en texto plano (sin markup) y example_sentences siempre vuelve [] (las oraciones de ejemplo son solo japonés).`
   })
 );
 

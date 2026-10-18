@@ -43,7 +43,7 @@ Respuesta `200`: `{ "image_url": "https://.../uploads/<uuid>.png", "already_exis
 
 `application/json`. Un set completo por request (todas sus páginas+entradas, o todas sus palabras). `content_type` decide qué campos aplican.
 
-`language` (opcional, ISO 639-1, default `"ja"`) es el idioma del contenido. Un mismo `topic`/`subtopic` puede tener un set por idioma (p. ej. `travel/station` en `ja` y en `ko`). En idiomas sin furigana (`ko`…) manda `furigana` vacío u omítelo. Todas las rutas `/:topic/:subtopic…` (públicas y admin) eligen el set con `?language=` (default `ja`).
+`language` (opcional, ISO 639-1, default `"ja"`) es el idioma del contenido. Un mismo `topic`/`subtopic` puede tener un set por idioma (p. ej. `travel/station` en `ja` y en `ko`). En idiomas sin furigana (`ko`…) manda en `furigana` el mismo `term` en texto plano (como las palabras solo en kana del japonés), también en `variant.furigana`. Todas las rutas `/:topic/:subtopic…` (públicas y admin) eligen el set con `?language=` (default `ja`).
 
 ### Formato imagen
 

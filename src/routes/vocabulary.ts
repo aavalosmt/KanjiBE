@@ -14,26 +14,32 @@ import {
 } from "../lib/endpointInfo.js";
 import { asString, parsePagination } from "../lib/pagination.js";
 import { fetchTranslationOverlay, normalizeLang } from "../lib/translations.js";
+import { contentLanguageQuery, DEFAULT_CONTENT_LANGUAGE } from "../validators.js";
 
 export const vocabularyRouter = Router();
+
+const ALL_LANGUAGES = "all";
 
 vocabularyRouter.get(
   "/info",
   infoHandler({
     method: "GET",
     path: "/api/vocabulary",
-    description: "Lista resúmenes de sets de vocabulario (sin pages/words), paginado y filtrable por topic.",
+    description:
+      "Lista resúmenes de sets de vocabulario (sin pages/words), paginado y filtrable por idioma y topic. Sin language devuelve solo japonés (ja).",
     auth: PUBLIC_AUTH,
     query: {
       page: "opcional, default 1",
       limit: "opcional, default 20, máx 100",
+      language: "opcional — idioma del contenido (ISO 639-1: ja, ko…), default ja; all = todos",
       topic: "opcional — slug de topic registrado"
     },
-    example_request: "GET /api/vocabulary?page=1&limit=20&topic=body",
+    example_request: "GET /api/vocabulary?page=1&limit=20&language=ko&topic=travel",
     response_example: {
       data: [
         {
           id: "set_1",
+          language: "ja",
           topic: "body",
           subtopic: "fingers",
           content_type: "list",
@@ -50,10 +56,11 @@ vocabularyRouter.get(
       method: "POST",
       path: "/api/admin/vocabulary/ingest",
       description:
-        'Crea o reemplaza (upsert por topic+subtopic) un set de vocabulario completo. content_type: "list" es un array plano de palabras; content_type: "image" son páginas con cajas posicionadas (requiere subir la imagen antes con POST /api/admin/vocabulary/upload-image y pasar su image_url). topic/subtopic deben ser slugs ya registrados. Detalle completo en docs/vocabulary-ingest.md.',
+        'Crea o reemplaza (upsert por language+topic+subtopic; language default ja) un set de vocabulario completo. content_type: "list" es un array plano de palabras; content_type: "image" son páginas con cajas posicionadas (requiere subir la imagen antes con POST /api/admin/vocabulary/upload-image y pasar su image_url). topic/subtopic deben ser slugs ya registrados. Detalle completo en docs/vocabulary-ingest.md.',
       auth: ADMIN_AUTH,
       body_example: {
         schema_version: "1.0",
+        language: "ja",
         topic: "body",
         subtopic: "fingers",
         title: "Fingers",
@@ -70,7 +77,11 @@ vocabularyRouter.get(
 vocabularyRouter.get("/", async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
   const topic = asString(req.query.topic);
-  const where = topic ? { topic } : {};
+  const language = asString(req.query.language)?.trim().toLowerCase() || DEFAULT_CONTENT_LANGUAGE;
+  const where = {
+    ...(language === ALL_LANGUAGES ? {} : { language }),
+    ...(topic ? { topic } : {})
+  };
 
   const [rows, total] = await Promise.all([
     prisma.vocabularySet.findMany({
@@ -98,10 +109,14 @@ vocabularyRouter.get(
       'Devuelve un set de vocabulario completo. pages[].entries[] si content_type es "image", words[] si es "list" (el array no aplicable siempre vuelve vacío). Incluye example_sentences y layout (SDUI) resueltos.',
     auth: PUBLIC_AUTH,
     params: { topic: "requerido", subtopic: "requerido" },
-    query: { lang: "opcional — locale para la traducción overlay de words, default es" },
-    example_request: "GET /api/vocabulary/body/fingers?lang=es",
+    query: {
+      language: "opcional — idioma del contenido (ISO 639-1: ja, ko…), default ja",
+      lang: "opcional — locale para la traducción overlay de words, default es"
+    },
+    example_request: "GET /api/vocabulary/travel/station?language=ko&lang=es",
     response_example: {
       id: "set_1",
+      language: "ja",
       topic: "body",
       subtopic: "fingers",
       content_type: "list",
@@ -115,14 +130,17 @@ vocabularyRouter.get(
       example_sentences: [],
       layout: { type: "grid" }
     },
-    tokenization: TOKENIZATION_CLIENT_SUPPLIED_IMAGE_ONLY
+    tokenization: `${TOKENIZATION_CLIENT_SUPPLIED_IMAGE_ONLY} En language distinto de ja, furigana va vacío ("") y example_sentences siempre vuelve [] (las oraciones de ejemplo son solo japonés).`
   })
 );
 
 vocabularyRouter.get("/:topic/:subtopic", async (req, res) => {
   const lang = normalizeLang(req.query.lang);
+  const language = contentLanguageQuery(req.query.language);
   const set = await prisma.vocabularySet.findUnique({
-    where: { topic_subtopic: { topic: req.params.topic, subtopic: req.params.subtopic } },
+    where: {
+      language_topic_subtopic: { language, topic: req.params.topic, subtopic: req.params.subtopic }
+    },
     include: {
       pages: {
         orderBy: { pageIndex: "asc" },
@@ -143,7 +161,10 @@ vocabularyRouter.get("/:topic/:subtopic", async (req, res) => {
       set.words.map((word) => word.id),
       lang
     ),
-    listExampleSentences(req.params.topic, req.params.subtopic, lang)
+    // Example sentences are keyed by topic/subtopic only and are Japanese.
+    language === DEFAULT_CONTENT_LANGUAGE
+      ? listExampleSentences(req.params.topic, req.params.subtopic, lang)
+      : Promise.resolve([])
   ]);
 
   res.json(toVocabularySet(set, lang, overlay, exampleSentences));
@@ -161,6 +182,7 @@ vocabularyRouter.get(
     query: {
       page: "opcional, default 1",
       limit: "opcional, default 20, máx 100",
+      language: "opcional — idioma del contenido (ISO 639-1: ja, ko…), default ja",
       lang: "opcional — locale para la traducción overlay, default es"
     },
     example_request: "GET /api/vocabulary/body/fingers/words?page=1&limit=20&lang=es",
@@ -174,7 +196,12 @@ vocabularyRouter.get(
 // Paginated words for a large list-type set, as an alternative to the full
 // (unpaginated) words[] on GET /:topic/:subtopic above.
 vocabularyRouter.get("/:topic/:subtopic/words", async (req, res) => {
-  const result = await paginatedVocabularyWords(req.params.topic, req.params.subtopic, req.query);
+  const result = await paginatedVocabularyWords(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    req.query
+  );
   if (!result) {
     res.status(404).json({ error: "Vocabulary set not found" });
     return;

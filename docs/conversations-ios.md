@@ -1,6 +1,6 @@
-# Conversaciones multi-idioma — guía para la app iOS
+# Conversaciones y vocabulario multi-idioma — guía para la app iOS
 
-Cómo consumir `/api/conversations` ahora que una conversación puede estar en japonés (`ja`) o en coreano (`ko`). Todo es lectura pública, sin autenticación.
+Cómo consumir `/api/conversations` y `/api/vocabulary` ahora que el contenido puede estar en japonés (`ja`) o en coreano (`ko`). Todo es lectura pública, sin autenticación. El vocabulario está en la [sección 7](#7-vocabulario).
 
 ## 1. Qué cambió
 
@@ -212,3 +212,90 @@ Como hasta ahora: `content` trae markup de furigana.
 | Id inexistente | `404 { "error": "Conversation not found" }` |
 | `language` con un valor sin conversaciones | `200` con `data: []`, `total: 0` |
 | `limit` > 100 | Se limita a 100 |
+
+## 7. Vocabulario
+
+Funciona igual que conversaciones: cada set tiene `language`, y sin el parámetro se asume `ja`. Un mismo `topic`/`subtopic` puede existir en los dos idiomas (`travel/station` en `ja` y en `ko`), así que **el idioma es parte de la llave**: hay que mandarlo en todas las llamadas.
+
+### Endpoints
+
+| Endpoint | `language` | Notas |
+|---|---|---|
+| `GET /api/vocabulary` | opcional, default `ja`, `all` = todos | Lista de sets (resúmenes). También `topic`, `page`, `limit` |
+| `GET /api/vocabulary/:topic/:subtopic` | opcional, default `ja` | Set completo con `words[]`, `example_sentences[]` y `layout` (SDUI) |
+| `GET /api/vocabulary/:topic/:subtopic/words` | opcional, default `ja` | `words[]` paginado (`page`, `limit`) |
+
+Todos aceptan además `?lang=` para el idioma de la **traducción** (igual que en conversaciones).
+
+```
+GET /api/vocabulary?language=ko&topic=travel
+GET /api/vocabulary/travel/station?language=ko
+```
+
+```json
+{
+  "id": "5d1e…",
+  "language": "ko",
+  "topic": "travel",
+  "subtopic": "station",
+  "content_type": "list",
+  "title": "Station & Transit",
+  "cover_url": null,
+  "item_count": 2,
+  "created_at": "2026-10-18T12:00:00.000Z",
+  "updated_at": "2026-10-18T12:00:00.000Z",
+  "pages": [],
+  "words": [
+    { "word_index": 0, "term": "역", "furigana": "", "translation": "estación", "translationLang": "es" },
+    { "word_index": 1, "term": "환승", "furigana": "", "translation": "transbordo", "translationLang": "es" }
+  ],
+  "example_sentences": [],
+  "layout": { "id": "root", "type": "stack", "direction": "vertical", "children": [{ "id": "content", "type": "grid", "columns": 2, "data": "words" }] }
+}
+```
+
+`404 { "error": "Vocabulary set not found" }` si ese `topic`/`subtopic` no existe **en ese idioma**, aunque exista en otro. `400` si `language` no es un código de dos letras.
+
+### Diferencias por idioma
+
+| | `ja` | `ko` |
+|---|---|---|
+| `term` | Japonés (kanji/kana) | Hangul |
+| `furigana` | Markup `[漢字](furigana:よ.み)` (o el término solo si es kana) | Siempre `""` → muestra `term` tal cual |
+| `example_sentences` | Oraciones en japonés del topic/subtopic | Siempre `[]` (las oraciones de ejemplo son solo japonés por ahora) |
+| `variant` | Opcional (p. ej. forma causativa) | Opcional, mismo formato |
+| `layout` (SDUI) | Igual | Igual: el renderer SDUI no cambia |
+
+### Modelos (Swift)
+
+Agrega `language` al resumen y al detalle. El resto no cambia; `furigana` puede venir vacío.
+
+```swift
+struct VocabularySetSummary: Decodable, Identifiable {
+    let id: String
+    let language: String          // "ja" | "ko" | …
+    let topic: String
+    let subtopic: String
+    let content_type: String      // "list" | "image"
+    let title: String
+    let cover_url: String?
+    let item_count: Int
+    let created_at: String
+    let updated_at: String
+}
+
+struct VocabularyWord: Decodable {
+    let word_index: Int
+    let term: String
+    let furigana: String          // "" en ko
+    let translation: String
+    let translationLang: String
+}
+```
+
+Para mostrar la palabra: si `furigana` no está vacío, pásalo por el parser de furigana (sección 4); si está vacío, muestra `term` sin markup.
+
+### Navegación
+
+- Usa el mismo selector de idioma (ja / ko) que en conversaciones y guarda el `language` del set que abres: lo necesitas para pedir el detalle y la paginación de `words`.
+- Para cruzar con conversaciones, los tokens coreanos traen `lemma`. Puedes buscar ese `lemma` en los `term` del vocabulario `ko` del mismo topic para mostrar una tarjeta más completa.

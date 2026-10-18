@@ -130,6 +130,8 @@ model MangaImageAsset {
 
 model VocabularySet {
   id          String           @id @default(uuid())
+  // Content language (ISO 639-1), same convention as Conversation.language.
+  language    String           @default("ja")
   topic       String
   subtopic    String
   contentType String
@@ -143,7 +145,7 @@ model VocabularySet {
   pages       VocabularyPage[]
   words       VocabularyWord[]
 
-  @@unique([topic, subtopic])
+  @@unique([language, topic, subtopic])
 }
 
 model VocabularyPage {

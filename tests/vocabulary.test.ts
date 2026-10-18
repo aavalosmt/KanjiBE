@@ -161,7 +161,7 @@ describe("admin vocabulary ingest", () => {
     expect(res.body).toMatchObject({ topic: "body", subtopic: "general", created: true, item_count: 1 });
 
     const set = await prisma.vocabularySet.findUnique({
-      where: { topic_subtopic: { topic: "body", subtopic: "general" } },
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "general" } },
       include: { pages: { include: { entries: true } }, words: true }
     });
     expect(set?.contentType).toBe("image");
@@ -181,7 +181,7 @@ describe("admin vocabulary ingest", () => {
     expect(res.body).toMatchObject({ topic: "body", subtopic: "fingers", created: true, item_count: 2 });
 
     const set = await prisma.vocabularySet.findUnique({
-      where: { topic_subtopic: { topic: "body", subtopic: "fingers" } },
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "fingers" } },
       include: { words: true, pages: true }
     });
     expect(set?.contentType).toBe("list");
@@ -199,7 +199,7 @@ describe("admin vocabulary ingest", () => {
 
     expect(second.body.created).toBe(false);
     const set = await prisma.vocabularySet.findUnique({
-      where: { topic_subtopic: { topic: "body", subtopic: "fingers" } },
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "fingers" } },
       include: { words: true }
     });
     expect(set?.words).toHaveLength(2);
@@ -214,7 +214,7 @@ describe("admin vocabulary ingest", () => {
       .send(listIngestPayload({ subtopic: "general", title: "Body parts — general" }));
 
     const set = await prisma.vocabularySet.findUnique({
-      where: { topic_subtopic: { topic: "body", subtopic: "general" } },
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "general" } },
       include: { pages: true, words: true }
     });
     expect(set?.contentType).toBe("list");
@@ -312,7 +312,7 @@ describe("admin vocabulary word editing (list type)", () => {
     const res = await request(app).delete("/api/admin/vocabulary/body/fingers/words/0").set(admin);
     expect(res.status).toBe(204);
     const set = await prisma.vocabularySet.findUnique({
-      where: { topic_subtopic: { topic: "body", subtopic: "fingers" } },
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "fingers" } },
       include: { words: true }
     });
     expect(set?.words).toHaveLength(1);
@@ -423,7 +423,7 @@ describe("admin vocabulary word append (list type)", () => {
     expect(res.body.data[0]).toMatchObject({ word_index: 2, term: "中指" });
 
     const set = await prisma.vocabularySet.findUnique({
-      where: { topic_subtopic: { topic: "body", subtopic: "fingers" } },
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "fingers" } },
       include: { words: { orderBy: { wordIndex: "asc" } } }
     });
     expect(set?.words.map((w) => w.term)).toEqual(["指", "親指", "中指"]);
@@ -603,5 +603,127 @@ describe("admin vocabulary set metadata", () => {
       .set(admin)
       .send({ cover_url: "http://localhost:3000/uploads/x.png" });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("vocabulary content language", () => {
+  const koreanList = () =>
+    listIngestPayload({
+      language: "ko",
+      title: "손가락",
+      words: [
+        { term: "손가락", translation: "dedo" },
+        { term: "엄지", translation: "pulgar" }
+      ]
+    });
+
+  it("keeps a ja and a ko set side by side under the same topic/subtopic", async () => {
+    await registerTaxonomy();
+    const ja = await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(listIngestPayload());
+    const ko = await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(koreanList());
+    expect(ja.body).toMatchObject({ language: "ja", created: true });
+    expect(ko.body).toMatchObject({ language: "ko", created: true });
+
+    const byDefault = await request(app).get("/api/vocabulary");
+    expect(byDefault.body.pagination.total).toBe(1);
+    expect(byDefault.body.data[0]).toMatchObject({ language: "ja", title: "Fingers" });
+
+    const korean = await request(app).get("/api/vocabulary?language=ko");
+    expect(korean.body.pagination.total).toBe(1);
+    expect(korean.body.data[0]).toMatchObject({ language: "ko", title: "손가락" });
+
+    const all = await request(app).get("/api/vocabulary?language=all");
+    expect(all.body.pagination.total).toBe(2);
+
+    const jaDetail = await request(app).get("/api/vocabulary/body/fingers");
+    expect(jaDetail.body.words[0].term).toBe("指");
+
+    const koDetail = await request(app).get("/api/vocabulary/body/fingers?language=ko");
+    expect(koDetail.body.language).toBe("ko");
+    expect(koDetail.body.words.map((w: { term: string }) => w.term)).toEqual(["손가락", "엄지"]);
+    expect(koDetail.body.words[0].furigana).toBe("");
+  });
+
+  it("re-ingesting the ko set leaves the ja set untouched", async () => {
+    await registerTaxonomy();
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(listIngestPayload());
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(koreanList());
+
+    const again = await request(app)
+      .post("/api/admin/vocabulary/ingest")
+      .set(admin)
+      .send({ ...koreanList(), words: [{ term: "손", translation: "mano" }] });
+    expect(again.body.created).toBe(false);
+
+    const ja = await request(app).get("/api/vocabulary/body/fingers");
+    expect(ja.body.item_count).toBe(2);
+    const ko = await request(app).get("/api/vocabulary/body/fingers?language=ko");
+    expect(ko.body.item_count).toBe(1);
+  });
+
+  it("returns Japanese example sentences only on the ja set", async () => {
+    await registerTaxonomy();
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(listIngestPayload());
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(koreanList());
+    await request(app)
+      .put("/api/admin/examples/body/fingers")
+      .set(admin)
+      .send({
+        sentences: [
+          {
+            text: "指が痛い",
+            furigana: "[指](furigana:ゆび)が[痛い](furigana:いた.い)",
+            translation: "My finger hurts"
+          }
+        ]
+      });
+
+    const ja = await request(app).get("/api/vocabulary/body/fingers");
+    expect(ja.body.example_sentences).toHaveLength(1);
+    const ko = await request(app).get("/api/vocabulary/body/fingers?language=ko");
+    expect(ko.body.example_sentences).toEqual([]);
+  });
+
+  it("routes word append, edit, and pagination to the set of the given language", async () => {
+    await registerTaxonomy();
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(listIngestPayload());
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(koreanList());
+
+    const appended = await request(app)
+      .post("/api/admin/vocabulary/body/fingers/words?language=ko")
+      .set(admin)
+      .send({ words: [{ term: "검지", translation: "índice" }] });
+    expect(appended.status).toBe(201);
+    expect(appended.body.item_count).toBe(3);
+
+    const patched = await request(app)
+      .patch("/api/admin/vocabulary/body/fingers/words/0?language=ko")
+      .set(admin)
+      .send({ translation: "dedo (de la mano)" });
+    expect(patched.body.translation).toBe("dedo (de la mano)");
+
+    const koWords = await request(app).get("/api/vocabulary/body/fingers/words?language=ko&limit=2");
+    expect(koWords.body.pagination.total).toBe(3);
+
+    const ja = await request(app).get("/api/vocabulary/body/fingers");
+    expect(ja.body.item_count).toBe(2);
+    expect(ja.body.words[0].translation).toBe("finger");
+  });
+
+  it("404s a language that has no set and 400s an invalid language", async () => {
+    await registerTaxonomy();
+    await request(app).post("/api/admin/vocabulary/ingest").set(admin).send(listIngestPayload());
+
+    const missing = await request(app).get("/api/vocabulary/body/fingers?language=ko");
+    expect(missing.status).toBe(404);
+
+    const invalid = await request(app).get("/api/vocabulary/body/fingers?language=korean");
+    expect(invalid.status).toBe(400);
+
+    const badIngest = await request(app)
+      .post("/api/admin/vocabulary/ingest")
+      .set(admin)
+      .send(listIngestPayload({ language: "korean" }));
+    expect(badIngest.status).toBe(400);
   });
 });

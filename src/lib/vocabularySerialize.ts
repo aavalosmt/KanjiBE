@@ -83,6 +83,7 @@ export function toVocabularySetSummary(
 ): VocabularySetSummary {
   return {
     id: row.id,
+    language: row.language,
     topic: row.topic,
     subtopic: row.subtopic,
     content_type: row.contentType as VocabularyContentType,
@@ -109,6 +110,7 @@ export function toVocabularySet(
 
   return {
     id: row.id,
+    language: row.language,
     topic: row.topic,
     subtopic: row.subtopic,
     content_type: contentType,
@@ -126,10 +128,11 @@ export function toVocabularySet(
 
 // Shared by the public and admin routes: a page of a list-type set's words,
 // windowed with skip/take rather than loading the whole array. Returns null
-// when the (topic, subtopic) pair has no set; an "image"-type set comes back
+// when the (language, topic, subtopic) triple has no set; an "image"-type set comes back
 // with an empty page (0 total) rather than an error, matching how the full
 // detail endpoint already treats the not-applicable array as always-empty.
 export async function paginatedVocabularyWords(
+  language: string,
   topic: string,
   subtopic: string,
   query: { page?: unknown; limit?: unknown; lang?: unknown }
@@ -137,7 +140,9 @@ export async function paginatedVocabularyWords(
   data: VocabularyWordEntry[];
   pagination: { page: number; limit: number; total: number };
 } | null> {
-  const set = await prisma.vocabularySet.findUnique({ where: { topic_subtopic: { topic, subtopic } } });
+  const set = await prisma.vocabularySet.findUnique({
+    where: { language_topic_subtopic: { language, topic, subtopic } }
+  });
   if (!set) return null;
 
   const { page, limit, skip } = parsePagination(query);

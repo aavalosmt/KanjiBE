@@ -41,6 +41,12 @@ export const contentLanguage = z
   .toLowerCase()
   .regex(/^[a-z]{2}$/, "language must be an ISO 639-1 code, e.g. ja or ko");
 
+// `?language=` on a single-language lookup: absent/empty means the default (ja).
+export function contentLanguageQuery(value: unknown): string {
+  if (value === undefined || value === "") return DEFAULT_CONTENT_LANGUAGE;
+  return contentLanguage.parse(value);
+}
+
 export const blockSchema = z
   .object({
     id: z.string().trim().min(1).optional(),
@@ -423,6 +429,7 @@ const vocabularyIngestSchemaVersion = z
 
 const vocabularyIngestCommon = {
   schema_version: vocabularyIngestSchemaVersion,
+  language: contentLanguage.default(DEFAULT_CONTENT_LANGUAGE),
   topic: z.string().trim().min(1),
   subtopic: z.string().trim().min(1),
   title: z.string().trim().min(1),

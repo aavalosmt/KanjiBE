@@ -29,6 +29,8 @@ import {
 } from "../lib/translations.js";
 import { requireAdmin } from "../middleware/adminAuth.js";
 import {
+  contentLanguageQuery,
+  DEFAULT_CONTENT_LANGUAGE,
   localeParam,
   vocabularyEntryPatchSchema,
   vocabularyIngestSchema,
@@ -48,9 +50,14 @@ vocabularyAdminRouter.get(
   infoHandler({
     method: "GET",
     path: "/api/admin/vocabulary",
-    description: "Lista resúmenes de sets de vocabulario (vista admin, sin filtro por topic).",
+    description:
+      "Lista resúmenes de sets de vocabulario (vista admin, sin filtro por topic; todos los idiomas salvo que se pase language). Todas las rutas /:topic/:subtopic de admin aceptan ?language= (default ja) para elegir el set de ese idioma.",
     auth: ADMIN_AUTH,
-    query: { page: "opcional, default 1", limit: "opcional, default 20, máx 100" },
+    query: {
+      page: "opcional, default 1",
+      limit: "opcional, default 20, máx 100",
+      language: "opcional — filtra por idioma del contenido (ja, ko…)"
+    },
     example_request: "GET /api/admin/vocabulary?page=1&limit=20",
     response_example: {
       data: [{ id: "set_1", topic: "body", subtopic: "fingers", content_type: "list", title: "Fingers", item_count: 12 }],
@@ -60,10 +67,11 @@ vocabularyAdminRouter.get(
       method: "POST",
       path: "/api/admin/vocabulary/ingest",
       description:
-        'Crea o reemplaza (upsert por topic+subtopic) un set de vocabulario completo. content_type: "list" es un array plano de palabras; content_type: "image" son páginas con cajas posicionadas (requiere subir la imagen antes con POST /api/admin/vocabulary/upload-image y pasar su image_url). topic/subtopic deben ser slugs ya registrados. Detalle completo en docs/vocabulary-ingest.md.',
+        'Crea o reemplaza (upsert por language+topic+subtopic; language default ja) un set de vocabulario completo. content_type: "list" es un array plano de palabras; content_type: "image" son páginas con cajas posicionadas (requiere subir la imagen antes con POST /api/admin/vocabulary/upload-image y pasar su image_url). topic/subtopic deben ser slugs ya registrados. Detalle completo en docs/vocabulary-ingest.md.',
       auth: ADMIN_AUTH,
       body_example: {
         schema_version: "1.0",
+        language: "ja",
         topic: "body",
         subtopic: "fingers",
         title: "Fingers",
@@ -190,14 +198,20 @@ vocabularyAdminRouter.post("/ingest", async (req, res) => {
     return;
   }
 
-  const existingSet = await prisma.vocabularySet.findUnique({
-    where: { topic_subtopic: { topic: payload.topic, subtopic: payload.subtopic } }
-  });
+  const setKey = {
+    language_topic_subtopic: {
+      language: payload.language,
+      topic: payload.topic,
+      subtopic: payload.subtopic
+    }
+  };
+  const existingSet = await prisma.vocabularySet.findUnique({ where: setKey });
 
   await prisma.$transaction(async (tx) => {
     const set = await tx.vocabularySet.upsert({
-      where: { topic_subtopic: { topic: payload.topic, subtopic: payload.subtopic } },
+      where: setKey,
       create: {
+        language: payload.language,
         topic: payload.topic,
         subtopic: payload.subtopic,
         contentType: payload.content_type,
@@ -303,6 +317,7 @@ vocabularyAdminRouter.post("/ingest", async (req, res) => {
   });
 
   res.json({
+    language: payload.language,
     topic: payload.topic,
     subtopic: payload.subtopic,
     created: !existingSet,
@@ -312,15 +327,18 @@ vocabularyAdminRouter.post("/ingest", async (req, res) => {
 
 vocabularyAdminRouter.get("/", async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
+  // Admin view lists every language unless one is asked for.
+  const where = req.query.language ? { language: contentLanguageQuery(req.query.language) } : {};
 
   const [rows, total] = await Promise.all([
     prisma.vocabularySet.findMany({
+      where,
       skip,
       take: limit,
       orderBy: { createdAt: "desc" },
       include: { _count: { select: { pages: true, words: true } } }
     }),
-    prisma.vocabularySet.count()
+    prisma.vocabularySet.count({ where })
   ]);
 
   res.json({
@@ -329,9 +347,9 @@ vocabularyAdminRouter.get("/", async (req, res) => {
   });
 });
 
-async function findSet(topic: string, subtopic: string) {
+async function findSet(language: string, topic: string, subtopic: string) {
   return prisma.vocabularySet.findUnique({
-    where: { topic_subtopic: { topic, subtopic } },
+    where: { language_topic_subtopic: { language, topic, subtopic } },
     include: {
       pages: {
         orderBy: { pageIndex: "asc" },
@@ -344,7 +362,8 @@ async function findSet(topic: string, subtopic: string) {
 
 vocabularyAdminRouter.get("/:topic/:subtopic", async (req, res) => {
   const lang = normalizeLang(req.query.lang);
-  const set = await findSet(req.params.topic, req.params.subtopic);
+  const language = contentLanguageQuery(req.query.language);
+  const set = await findSet(language, req.params.topic, req.params.subtopic);
 
   if (!set) {
     res.status(404).json({ error: "Vocabulary set not found" });
@@ -357,13 +376,16 @@ vocabularyAdminRouter.get("/:topic/:subtopic", async (req, res) => {
       set.words.map((word) => word.id),
       lang
     ),
-    listExampleSentences(req.params.topic, req.params.subtopic, lang)
+    language === DEFAULT_CONTENT_LANGUAGE
+      ? listExampleSentences(req.params.topic, req.params.subtopic, lang)
+      : Promise.resolve([])
   ]);
   res.json(toVocabularySet(set, lang, overlay, exampleSentences));
 });
 
 vocabularyAdminRouter.patch("/:topic/:subtopic", async (req, res) => {
   const payload = vocabularySetPatchSchema.parse(req.body);
+  const language = contentLanguageQuery(req.query.language);
 
   try {
     // undefined = field omitted, leave untouched; null = clear the override
@@ -376,19 +398,20 @@ vocabularyAdminRouter.patch("/:topic/:subtopic", async (req, res) => {
           : JSON.stringify(payload.layout);
 
     await prisma.vocabularySet.update({
-      where: { topic_subtopic: { topic: req.params.topic, subtopic: req.params.subtopic } },
+      where: {
+        language_topic_subtopic: { language, topic: req.params.topic, subtopic: req.params.subtopic }
+      },
       data: {
         title: payload.title,
         coverUrl: payload.cover_url,
         layout
       }
     });
-    const set = await findSet(req.params.topic, req.params.subtopic);
-    const exampleSentences = await listExampleSentences(
-      req.params.topic,
-      req.params.subtopic,
-      LEGACY_LANG
-    );
+    const set = await findSet(language, req.params.topic, req.params.subtopic);
+    const exampleSentences =
+      language === DEFAULT_CONTENT_LANGUAGE
+        ? await listExampleSentences(req.params.topic, req.params.subtopic, LEGACY_LANG)
+        : [];
     res.json(toVocabularySet(set!, LEGACY_LANG, undefined, exampleSentences));
   } catch (error) {
     if (isNotFound(error)) {
@@ -405,8 +428,11 @@ vocabularyAdminRouter.patch("/:topic/:subtopic", async (req, res) => {
 vocabularyAdminRouter.post("/:topic/:subtopic/words", async (req, res) => {
   const { topic, subtopic } = req.params;
   const payload = vocabularyWordsAppendSchema.parse(req.body);
+  const language = contentLanguageQuery(req.query.language);
 
-  const set = await prisma.vocabularySet.findUnique({ where: { topic_subtopic: { topic, subtopic } } });
+  const set = await prisma.vocabularySet.findUnique({
+    where: { language_topic_subtopic: { language, topic, subtopic } }
+  });
   if (!set) {
     res.status(404).json({ error: "Vocabulary set not found" });
     return;
@@ -448,7 +474,12 @@ vocabularyAdminRouter.post("/:topic/:subtopic/words", async (req, res) => {
 });
 
 vocabularyAdminRouter.get("/:topic/:subtopic/words", async (req, res) => {
-  const result = await paginatedVocabularyWords(req.params.topic, req.params.subtopic, req.query);
+  const result = await paginatedVocabularyWords(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    req.query
+  );
   if (!result) {
     res.status(404).json({ error: "Vocabulary set not found" });
     return;
@@ -456,9 +487,9 @@ vocabularyAdminRouter.get("/:topic/:subtopic/words", async (req, res) => {
   res.json(result);
 });
 
-async function findPage(topic: string, subtopic: string, pageIndex: number) {
+async function findPage(language: string, topic: string, subtopic: string, pageIndex: number) {
   const set = await prisma.vocabularySet.findUnique({
-    where: { topic_subtopic: { topic, subtopic } }
+    where: { language_topic_subtopic: { language, topic, subtopic } }
   });
   if (!set) return null;
   return prisma.vocabularyPage.findUnique({
@@ -469,7 +500,12 @@ async function findPage(topic: string, subtopic: string, pageIndex: number) {
 
 vocabularyAdminRouter.get("/:topic/:subtopic/pages/:pageIndex", async (req, res) => {
   const pageIndex = Number(req.params.pageIndex);
-  const page = await findPage(req.params.topic, req.params.subtopic, pageIndex);
+  const page = await findPage(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    pageIndex
+  );
 
   if (!page) {
     res.status(404).json({ error: "Page not found" });
@@ -486,7 +522,12 @@ vocabularyAdminRouter.patch(
     const entryIndex = Number(req.params.entryIndex);
     const payload = vocabularyEntryPatchSchema.parse(req.body);
 
-    const page = await findPage(req.params.topic, req.params.subtopic, pageIndex);
+    const page = await findPage(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    pageIndex
+  );
     if (!page) {
       res.status(404).json({ error: "Page not found" });
       return;
@@ -528,7 +569,12 @@ vocabularyAdminRouter.put(
       return;
     }
 
-    const page = await findPage(String(req.params.topic), String(req.params.subtopic), pageIndex);
+    const page = await findPage(
+      contentLanguageQuery(req.query.language),
+      String(req.params.topic),
+      String(req.params.subtopic),
+      pageIndex
+    );
     if (!page) {
       res.status(404).json({ error: "Page not found" });
       return;
@@ -555,7 +601,12 @@ vocabularyAdminRouter.put(
 
 vocabularyAdminRouter.delete("/:topic/:subtopic/pages/:pageIndex", async (req, res) => {
   const pageIndex = Number(req.params.pageIndex);
-  const page = await findPage(req.params.topic, req.params.subtopic, pageIndex);
+  const page = await findPage(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    pageIndex
+  );
   if (!page) {
     res.status(404).json({ error: "Page not found" });
     return;
@@ -565,9 +616,9 @@ vocabularyAdminRouter.delete("/:topic/:subtopic/pages/:pageIndex", async (req, r
   res.status(204).send();
 });
 
-async function findWord(topic: string, subtopic: string, wordIndex: number) {
+async function findWord(language: string, topic: string, subtopic: string, wordIndex: number) {
   const set = await prisma.vocabularySet.findUnique({
-    where: { topic_subtopic: { topic, subtopic } }
+    where: { language_topic_subtopic: { language, topic, subtopic } }
   });
   if (!set) return null;
   return prisma.vocabularyWord.findUnique({
@@ -579,7 +630,12 @@ vocabularyAdminRouter.patch("/:topic/:subtopic/words/:wordIndex", async (req, re
   const wordIndex = Number(req.params.wordIndex);
   const payload = vocabularyWordPatchSchema.parse(req.body);
 
-  const word = await findWord(req.params.topic, req.params.subtopic, wordIndex);
+  const word = await findWord(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    wordIndex
+  );
   if (!word) {
     res.status(404).json({ error: "Word not found" });
     return;
@@ -624,7 +680,12 @@ vocabularyAdminRouter.put(
     const wordIndex = Number(req.params.wordIndex);
     const payload = wordTranslationOverlaySchema.parse(req.body);
 
-    const word = await findWord(req.params.topic, req.params.subtopic, wordIndex);
+    const word = await findWord(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    wordIndex
+  );
     if (!word) {
       res.status(404).json({ error: "Word not found" });
       return;
@@ -642,7 +703,12 @@ vocabularyAdminRouter.put(
 
 vocabularyAdminRouter.delete("/:topic/:subtopic/words/:wordIndex", async (req, res) => {
   const wordIndex = Number(req.params.wordIndex);
-  const word = await findWord(req.params.topic, req.params.subtopic, wordIndex);
+  const word = await findWord(
+    contentLanguageQuery(req.query.language),
+    req.params.topic,
+    req.params.subtopic,
+    wordIndex
+  );
   if (!word) {
     res.status(404).json({ error: "Word not found" });
     return;

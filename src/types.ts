@@ -193,6 +193,7 @@ export type VocabularyWordEntry = {
 
 export type VocabularySetSummary = {
   id: string;
+  language: string;
   topic: string;
   subtopic: string;
   content_type: VocabularyContentType;

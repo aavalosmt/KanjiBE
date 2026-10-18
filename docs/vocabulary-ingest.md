@@ -43,6 +43,8 @@ Respuesta `200`: `{ "image_url": "https://.../uploads/<uuid>.png", "already_exis
 
 `application/json`. Un set completo por request (todas sus páginas+entradas, o todas sus palabras). `content_type` decide qué campos aplican.
 
+`language` (opcional, ISO 639-1, default `"ja"`) es el idioma del contenido. Un mismo `topic`/`subtopic` puede tener un set por idioma (p. ej. `travel/station` en `ja` y en `ko`). En idiomas sin furigana (`ko`…) manda `furigana` vacío u omítelo. Todas las rutas `/:topic/:subtopic…` (públicas y admin) eligen el set con `?language=` (default `ja`).
+
 ### Formato imagen
 
 ```json
@@ -101,7 +103,7 @@ Respuesta `200`: `{ "image_url": "https://.../uploads/<uuid>.png", "already_exis
 
 Reintentar la misma petición nunca duplica datos:
 
-- **Set:** upsert por `(topic, subtopic)`. Cada ingest sobreescribe `title`/`cover_url`/`content_type` por completo.
+- **Set:** upsert por `(language, topic, subtopic)`. Cada ingest sobreescribe `title`/`cover_url`/`content_type` por completo.
 - **Páginas** (formato imagen): upsert por `(topic, subtopic, page_index)`. Reemplaza sus entradas completas en cada ingest.
 - **Palabras** (formato lista): reemplazo completo del array en cada ingest (no hace merge parcial).
 - **Cambiar `content_type` en un reingest** convierte el set: si pasa de `image` a `list`, borra sus páginas/entradas; si pasa de `list` a `image`, borra sus palabras.
@@ -113,15 +115,15 @@ Reintentar la misma petición nunca duplica datos:
 ### Respuesta `200`
 
 ```json
-{ "topic": "body", "subtopic": "general", "created": true, "item_count": 1 }
+{ "language": "ja", "topic": "body", "subtopic": "general", "created": true, "item_count": 1 }
 ```
 
 ## 5. Lectura pública (app iOS)
 
 Sin auth, mismo estilo que `/api/stories`, `/api/lyrics` y `/api/manga`:
 
-- `GET /api/vocabulary?page=&limit=&topic=` — resumen de sets (sin `pages`/`words`), filtrable por `topic`
-- `GET /api/vocabulary/:topic/:subtopic` — set completo: `pages[].entries[]` si es `content_type: "image"`, `words[]` si es `content_type: "list"` (el array no aplicable siempre vuelve vacío, no `null`/ausente). Incluye además `example_sentences[]` (ver "Oraciones de ejemplo" abajo) y `layout` (SDUI — cómo renderizar todo lo anterior, ver [`docs/vocabulary-sdui.md`](vocabulary-sdui.md)).
+- `GET /api/vocabulary?page=&limit=&topic=&language=` — resumen de sets (sin `pages`/`words`), filtrable por `topic` y `language` (default `ja`; `all` = todos los idiomas)
+- `GET /api/vocabulary/:topic/:subtopic` — set completo: `pages[].entries[]` si es `content_type: "image"`, `words[]` si es `content_type: "list"` (el array no aplicable siempre vuelve vacío, no `null`/ausente). Acepta `?language=` (default `ja`). Incluye además `example_sentences[]` (ver "Oraciones de ejemplo" abajo; solo en sets `ja`, en otros idiomas siempre `[]`) y `layout` (SDUI — cómo renderizar todo lo anterior, ver [`docs/vocabulary-sdui.md`](vocabulary-sdui.md)).
 - `GET /api/vocabulary/:topic/:subtopic/words?page=&limit=&lang=` — página de `words[]` (`{ data, pagination: { page, limit, total } }`), para sets `content_type: "list"` grandes en vez de traer todo con la llamada de arriba. `404` si el set no existe; `data: []`/`total: 0` (no error) si el set existe pero es `content_type: "image"`.
 
 ## 6. Edición / administración

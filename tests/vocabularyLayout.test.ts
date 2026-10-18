@@ -211,7 +211,7 @@ describe("vocabulary layout: admin override", () => {
 
   it("falls back to the heuristic instead of 500ing on corrupt stored JSON", async () => {
     const set = await prisma.vocabularySet.findUniqueOrThrow({
-      where: { topic_subtopic: { topic: "body", subtopic: "fingers" } }
+      where: { language_topic_subtopic: { language: "ja", topic: "body", subtopic: "fingers" } }
     });
     await prisma.vocabularySet.update({ where: { id: set.id }, data: { layout: "{not json" } });
 

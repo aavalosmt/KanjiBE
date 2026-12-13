@@ -15,6 +15,10 @@ export const config = {
   port: numberEnv("PORT", 3000),
   databaseUrl,
   adminApiKey: process.env.ADMIN_API_KEY ?? "",
+  // Narrow key for the app: it can only add images to the pending queue.
+  uploadApiKey: process.env.UPLOAD_API_KEY ?? "",
+  // Uploads per minute allowed with UPLOAD_API_KEY (the admin key is not limited).
+  uploadRateLimitPerMinute: numberEnv("UPLOAD_RATE_LIMIT_PER_MINUTE", 30),
   publicBaseUrl: (process.env.PUBLIC_BASE_URL ?? "http://localhost:3000").replace(
     /\/$/,
     ""

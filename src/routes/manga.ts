@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { prisma } from "../db.js";
 import { ADMIN_AUTH, infoHandler, PUBLIC_AUTH, TOKENIZATION_CLIENT_SUPPLIED } from "../lib/endpointInfo.js";
 import { toMangaVolume, toMangaVolumeSummary } from "../lib/mangaSerialize.js";
 import { parsePagination } from "../lib/pagination.js";
+import { limitUploadRate, requireUploader } from "../middleware/adminAuth.js";
+import { mangaVolumeCreateSchema } from "../validators.js";
 
 export const mangaRouter = Router();
 
@@ -83,6 +86,30 @@ mangaRouter.get("/", async (req, res) => {
     data: rows.map(toMangaVolumeSummary),
     pagination: { page, limit, total }
   });
+});
+
+// The app creates an empty volume so it can queue pages into it right away
+// (POST /api/pending-images). Pages arrive later through the desktop's ingest,
+// which upserts by this same id. See docs/pending-images.md.
+mangaRouter.post("/", requireUploader, limitUploadRate, async (req, res) => {
+  const payload = mangaVolumeCreateSchema.parse(req.body ?? {});
+  const volumeNumber = payload.volume_number ?? null;
+
+  // A double tap or a retry should not leave two volumes with the same name.
+  const existing = await prisma.mangaVolume.findFirst({
+    where: { title: payload.title, volumeNumber },
+    include: { _count: { select: { pages: true } } }
+  });
+  if (existing) {
+    res.status(200).json({ ...toMangaVolumeSummary(existing), already_existed: true });
+    return;
+  }
+
+  const created = await prisma.mangaVolume.create({
+    data: { id: randomUUID(), title: payload.title, volumeNumber },
+    include: { _count: { select: { pages: true } } }
+  });
+  res.status(201).json({ ...toMangaVolumeSummary(created), already_existed: false });
 });
 
 mangaRouter.get(

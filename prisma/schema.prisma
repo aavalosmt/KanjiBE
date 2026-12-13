@@ -80,14 +80,15 @@ model ExampleSentence {
 }
 
 model MangaVolume {
-  id           String      @id
-  title        String
-  volumeNumber String?
-  totalPages   Int?
-  coverUrl     String?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
-  pages        MangaPage[]
+  id            String         @id
+  title         String
+  volumeNumber  String?
+  totalPages    Int?
+  coverUrl      String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  pages         MangaPage[]
+  pendingImages PendingImage[]
 }
 
 model MangaPage {
@@ -120,6 +121,28 @@ model MangaDialogue {
   morphology    String
 
   @@unique([pageId, dialogueIndex])
+}
+
+// An image uploaded from the app into a volume, waiting for the desktop to run
+// OCR on it and ingest it as a page. See docs/pending-images.md.
+model PendingImage {
+  id            String      @id @default(uuid())
+  volumeId      String
+  volume        MangaVolume @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  // The page the app asked for, or null when it let the server pick.
+  requestedPage Int?
+  // The page this image becomes: requestedPage, or the next free one at upload time.
+  pageIndex     Int
+  imageUrl      String
+  imageChecksum String
+  // pending | processing | done | failed
+  status        String      @default("pending")
+  error         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status, createdAt])
+  @@index([volumeId])
 }
 
 model MangaImageAsset {
@@ -187,13 +210,13 @@ model VocabularyImageAsset {
 }
 
 model VocabularyWord {
-  id          String        @id @default(uuid())
-  setId       String
-  set         VocabularySet @relation(fields: [setId], references: [id], onDelete: Cascade)
-  wordIndex   Int
-  term        String
-  furigana    String
-  translation String
+  id              String        @id @default(uuid())
+  setId           String
+  set             VocabularySet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  wordIndex       Int
+  term            String
+  furigana        String
+  translation     String
   // Optional second form of the same word (e.g. causative/shieki vs. plain),
   // shown as a comparison column by the SDUI table heuristic. All three are
   // set together or not at all — see src/validators.ts.

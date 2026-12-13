@@ -16,6 +16,7 @@ import { lookupRouter } from "./routes/lookup.js";
 import { lyricsRouter } from "./routes/lyrics.js";
 import { mangaRouter } from "./routes/manga.js";
 import { mangaAdminRouter } from "./routes/mangaAdmin.js";
+import { pendingImagesAdminRouter, pendingImagesRouter } from "./routes/pendingImages.js";
 import { storiesRouter } from "./routes/stories.js";
 import { subtopicsRouter } from "./routes/subtopics.js";
 import { topicsRouter } from "./routes/topics.js";
@@ -83,6 +84,7 @@ export function createApp() {
   app.use("/api/manga", mangaRouter);
   app.use("/api/vocabulary", vocabularyRouter);
   app.use("/api/examples", examplesRouter);
+  app.use("/api/pending-images", pendingImagesRouter);
   // More specific /api/admin/* sub-routers must be mounted before the
   // generic adminRouter: adminRouter applies requireAdmin as blanket
   // (path-less) middleware, so mounting it first would intercept every
@@ -91,6 +93,7 @@ export function createApp() {
   app.use("/api/admin/manga", mangaAdminRouter);
   app.use("/api/admin/vocabulary", vocabularyAdminRouter);
   app.use("/api/admin/examples", exampleSentencesAdminRouter);
+  app.use("/api/admin/pending-images", pendingImagesAdminRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api/admin", uploadRouter);
 

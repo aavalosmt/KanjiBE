@@ -8,6 +8,7 @@ process.env.DATABASE_URL = dbFile.startsWith("/")
   ? `file://${dbFile}`
   : `file:${dbFile}`;
 process.env.ADMIN_API_KEY = "test-admin-key";
+process.env.UPLOAD_API_KEY = "test-upload-key";
 process.env.PUBLIC_BASE_URL = "http://localhost:3000";
 process.env.UPLOAD_DIR = "./uploads-test";
 process.env.CORS_ORIGIN = "*";

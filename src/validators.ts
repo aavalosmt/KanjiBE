@@ -507,3 +507,30 @@ export const exampleSentenceGenerateSchema = z.object({
   provider: z.enum(["gemini", "xai"]).optional(),
   model: z.string().trim().min(1).optional()
 });
+
+export const PENDING_IMAGE_STATUSES = ["pending", "processing", "done", "failed"] as const;
+
+// Multipart fields arrive as strings, hence the coercion on page.
+export const pendingImageCreateSchema = z.object({
+  volume_id: z.string().trim().min(1),
+  page: z.preprocess(
+    (value) => (value === undefined || value === "" ? undefined : Number(value)),
+    z.number().int().nonnegative().optional()
+  ),
+  image_checksum: z.string().trim().min(1).optional()
+});
+
+export const pendingImagePatchSchema = z
+  .object({
+    status: z.enum(PENDING_IMAGE_STATUSES).optional(),
+    page_index: z.number().int().nonnegative().optional(),
+    error: z.string().trim().min(1).nullable().optional()
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "At least one field is required"
+  });
+
+export const mangaVolumeCreateSchema = z.object({
+  title: z.string().trim().min(1),
+  volume_number: z.string().trim().min(1).optional()
+});

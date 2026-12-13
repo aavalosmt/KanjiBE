@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import { Prisma, type PendingImage as PendingImageRow } from "@prisma/client";
 import { prisma } from "../db.js";
@@ -60,9 +60,74 @@ function isNotFound(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
 }
 
+async function listPendingImages(req: Request, res: Response) {
+  const { page, limit, skip } = parsePagination(req.query);
+  const status = asString(req.query.status);
+  const volumeId = asString(req.query.volume_id);
+
+  if (status && !(PENDING_IMAGE_STATUSES as readonly string[]).includes(status)) {
+    res.status(400).json({ error: `status must be one of: ${PENDING_IMAGE_STATUSES.join(", ")}` });
+    return;
+  }
+
+  const where = { ...(status ? { status } : {}), ...(volumeId ? { volumeId } : {}) };
+  const [rows, total] = await Promise.all([
+    prisma.pendingImage.findMany({ where, skip, take: limit, orderBy: { createdAt: "asc" } }),
+    prisma.pendingImage.count({ where })
+  ]);
+
+  res.json({ data: rows.map(toPendingImage), pagination: { page, limit, total } });
+}
+
+async function getPendingImage(req: Request, res: Response) {
+  const row = await prisma.pendingImage.findUnique({ where: { id: String(req.params.id) } });
+  if (!row) {
+    res.status(404).json({ error: "Pending image not found" });
+    return;
+  }
+  res.json(toPendingImage(row));
+}
+
 // --- App side: POST /api/pending-images -------------------------------------
 
 export const pendingImagesRouter = Router();
+
+// Read-only views for the app, so it can show what it uploaded and how far the
+// desktop got. Same data as the admin routes; the upload key cannot change it.
+pendingImagesRouter.get(
+  "/info",
+  infoHandler({
+    method: "GET",
+    path: "/api/pending-images",
+    description:
+      "La app consulta el estado de lo que subió a la cola. Mismos datos y orden (llegada, created_at ascendente) que GET /api/admin/pending-images, pero con la clave de subida; no permite cambiar nada.",
+    auth: UPLOADER_AUTH,
+    query: {
+      volume_id: "opcional — filtra por tomo",
+      status: `opcional — ${PENDING_IMAGE_STATUSES.join(" | ")}`,
+      page: "opcional, default 1",
+      limit: "opcional, default 20, máx 100"
+    },
+    example_request: "GET /api/pending-images?volume_id=9f9a4e2e-9f4a-4b7a-9f9a-4e2e9f4a4b7a",
+    response_example: { data: [PENDING_IMAGE_EXAMPLE], pagination: { page: 1, limit: 20, total: 1 } }
+  })
+);
+
+pendingImagesRouter.get(
+  "/:id/info",
+  infoHandler({
+    method: "GET",
+    path: "/api/pending-images/:id",
+    description: "La app consulta una pendiente que subió.",
+    auth: UPLOADER_AUTH,
+    params: { id: "requerido — id que devolvió POST /api/pending-images" },
+    example_request: "GET /api/pending-images/5d0c8a51-6f1e-4c55-a0d4-2f3c9b8e7a10",
+    response_example: PENDING_IMAGE_EXAMPLE
+  })
+);
+
+pendingImagesRouter.get("/", requireUploader, listPendingImages);
+pendingImagesRouter.get("/:id", requireUploader, getPendingImage);
 
 pendingImagesRouter.post("/", requireUploader, limitUploadRate, upload.single("image"), async (req, res) => {
   const file = req.file;
@@ -194,33 +259,8 @@ pendingImagesAdminRouter.get(
 
 pendingImagesAdminRouter.use(requireAdmin);
 
-pendingImagesAdminRouter.get("/", async (req, res) => {
-  const { page, limit, skip } = parsePagination(req.query);
-  const status = asString(req.query.status);
-  const volumeId = asString(req.query.volume_id);
-
-  if (status && !(PENDING_IMAGE_STATUSES as readonly string[]).includes(status)) {
-    res.status(400).json({ error: `status must be one of: ${PENDING_IMAGE_STATUSES.join(", ")}` });
-    return;
-  }
-
-  const where = { ...(status ? { status } : {}), ...(volumeId ? { volumeId } : {}) };
-  const [rows, total] = await Promise.all([
-    prisma.pendingImage.findMany({ where, skip, take: limit, orderBy: { createdAt: "asc" } }),
-    prisma.pendingImage.count({ where })
-  ]);
-
-  res.json({ data: rows.map(toPendingImage), pagination: { page, limit, total } });
-});
-
-pendingImagesAdminRouter.get("/:id", async (req, res) => {
-  const row = await prisma.pendingImage.findUnique({ where: { id: req.params.id } });
-  if (!row) {
-    res.status(404).json({ error: "Pending image not found" });
-    return;
-  }
-  res.json(toPendingImage(row));
-});
+pendingImagesAdminRouter.get("/", listPendingImages);
+pendingImagesAdminRouter.get("/:id", getPendingImage);
 
 pendingImagesAdminRouter.patch("/:id", async (req, res) => {
   const payload = pendingImagePatchSchema.parse(req.body);

@@ -199,6 +199,52 @@ describe("POST /api/pending-images", () => {
   });
 });
 
+describe("GET /api/pending-images (status for the app)", () => {
+  it("rejects requests without a key", async () => {
+    expect((await request(app).get("/api/pending-images")).status).toBe(401);
+    expect((await request(app).get("/api/pending-images/some-id")).status).toBe(401);
+  });
+
+  it("lists and gets pending images with the upload key, filtered by volume and status", async () => {
+    await createVolume();
+    const a = await uploadImage();
+    const b = await uploadImage();
+    await request(app).patch(`/api/admin/pending-images/${a.body.id}`).set(admin).send({ status: "done" });
+
+    const list = await request(app).get(`/api/pending-images?volume_id=${VOLUME_ID}`).set(uploader);
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((row: { id: string; status: string }) => [row.id, row.status])).toEqual([
+      [a.body.id, "done"],
+      [b.body.id, "pending"]
+    ]);
+
+    const pending = await request(app).get("/api/pending-images?status=pending").set(uploader);
+    expect(pending.body.data.map((row: { id: string }) => row.id)).toEqual([b.body.id]);
+
+    const one = await request(app).get(`/api/pending-images/${a.body.id}`).set(uploader);
+    expect(one.body).toMatchObject({ id: a.body.id, status: "done" });
+    expect((await request(app).get("/api/pending-images/nope").set(uploader)).status).toBe(404);
+  });
+
+  it("does not count reads against the upload limit", async () => {
+    await createVolume();
+    config.uploadRateLimitPerMinute = 1;
+    for (let i = 0; i < 3; i += 1) {
+      expect((await request(app).get("/api/pending-images").set(uploader)).status).toBe(200);
+    }
+    expect((await uploadImage()).status).toBe(201);
+  });
+
+  it("serves public /info sidecars", async () => {
+    const list = await request(app).get("/api/pending-images/info");
+    expect(list.status).toBe(200);
+    expect(list.body.path).toBe("/api/pending-images");
+
+    const one = await request(app).get("/api/pending-images/some-id/info");
+    expect(one.body.path).toBe("/api/pending-images/:id");
+  });
+});
+
 describe("POST /api/manga (create a volume from the app)", () => {
   it("rejects requests without a key", async () => {
     const res = await request(app).post("/api/manga").send({ title: "Novela" });

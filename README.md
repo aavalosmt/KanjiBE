@@ -81,6 +81,7 @@ Protegidos con `X-Admin-Key: <ADMIN_API_KEY>` o `Authorization: Bearer <ADMIN_AP
 - Cola de imágenes pendientes (la app sube, el desktop procesa; ver [`docs/pending-images.md`](docs/pending-images.md)):
   - `POST /api/pending-images` — `multipart/form-data` con `image`, `volume_id` y `page` opcional; acepta `UPLOAD_API_KEY` (`X-Upload-Key`, limitada por minuto) además de la clave admin; la misma imagen ya en cola devuelve la pendiente existente
   - `POST /api/manga` — `{ title, volume_number? }`, crea un tomo vacío desde la app con `UPLOAD_API_KEY`; mismo título y número devuelve el existente
+  - `GET /api/pending-images?volume_id=&status=`, `GET /api/pending-images/:id` — estado de lo subido, con `UPLOAD_API_KEY`, solo lectura
   - `GET /api/admin/pending-images?status=&volume_id=`, `GET|PATCH|DELETE /api/admin/pending-images/:id`
 - Vocabulario (dirigido por `topic`/`subtopic` en vez de un id, completo en [`docs/vocabulary-ingest.md`](docs/vocabulary-ingest.md)):
   - `POST /api/admin/vocabulary/upload-image` — `multipart/form-data`, campos `image` + `image_checksum` (sha256), dedup por checksum (solo sets `content_type: "image"`)

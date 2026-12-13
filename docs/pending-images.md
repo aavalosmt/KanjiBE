@@ -7,6 +7,7 @@ La app sube una foto de una página eligiendo el tomo de manga. El servidor la g
 | Ruta | Quién la usa | Clave |
 |---|---|---|
 | `POST /api/manga` | App | Igual que la fila de abajo, y comparte el mismo límite por minuto. |
+| `GET /api/pending-images`, `GET /api/pending-images/:id` | App (solo lectura) | Igual que la fila de abajo. Las lecturas no cuentan para el límite por minuto. |
 | `POST /api/pending-images` | App | `X-Upload-Key: <UPLOAD_API_KEY>` o `Authorization: Bearer <UPLOAD_API_KEY>`. La `X-Admin-Key` también sirve. |
 | `/api/admin/pending-images/*` | Desktop | `X-Admin-Key` (igual que el resto de `/api/admin/*`). La clave de subida no entra aquí. |
 
@@ -68,6 +69,10 @@ Respuestas:
 ```
 
 La imagen se guarda con el mismo almacenamiento deduplicado que `POST /api/admin/manga/upload-image`, así que `image_url` e `image_checksum` sirven directo en el ingest: el desktop no tiene que volver a subirla.
+
+## `GET /api/pending-images` (estado para la app)
+
+Con la clave de subida, la app ve lo que subió y en qué va: `GET /api/pending-images?volume_id=&status=&page=&limit=` y `GET /api/pending-images/:id`. Devuelven los mismos datos y en el mismo orden (llegada, `created_at` ascendente) que las rutas admin. No permiten cambiar ni borrar nada, y no cuentan para el límite por minuto.
 
 ## Rutas del desktop (`/api/admin/pending-images`)
 
